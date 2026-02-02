@@ -57,7 +57,19 @@ export async function GET(
             return res.status(404).json({ error: "Product not found" });
         }
 
-        return res.json({ product: products[0] });
+        const product = products[0] as any;
+
+        // 填充 variant.thumbnail：从 metadata.images[0] 读取
+        if (product.variants && Array.isArray(product.variants)) {
+            product.variants.forEach((variant: any) => {
+                const metaImages = variant.metadata?.images as { url: string }[] | undefined;
+                if (metaImages?.[0]?.url && !variant.thumbnail) {
+                    variant.thumbnail = metaImages[0].url;
+                }
+            });
+        }
+
+        return res.json({ product });
     } catch (error) {
         // Log the error but don't expose internal details to the client
         console.error("[API Error] Failed to fetch product:", error instanceof Error ? error.message : "Unknown error");

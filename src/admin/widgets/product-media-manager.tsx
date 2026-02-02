@@ -355,17 +355,9 @@ const ProductMediaManagerWidget = ({ data }: DetailWidgetProps<AdminProduct>) =>
         setIsSaving(true)
         try {
             const variant = variants.find(v => v.id === variantId)
-            const existingImages = (variant?.metadata?.images || []) as { url: string }[]
 
-            // Check if already added
-            if (existingImages.some(img => img.url === imageUrl)) {
-                toast.info("图片已关联到此变体")
-                setShowVariantSelector(null)
-                setIsSaving(false)
-                return
-            }
-
-            const newImages = [...existingImages, { url: imageUrl }]
+            // 覆盖模式：一个变体只能关联一张图片
+            const newImages = [{ url: imageUrl }]
 
             const response = await fetch(`/admin/products/${data.id}/variants/${variantId}`, {
                 method: 'POST',
@@ -548,12 +540,11 @@ const ProductMediaManagerWidget = ({ data }: DetailWidgetProps<AdminProduct>) =>
                                     </button>
                                 </div>
 
-                                {/* Variant Selector Popup */}
                                 {showVariantSelector === image.url && (
-                                    <div className="absolute inset-0 bg-white/95 flex flex-col p-2 z-10">
+                                    <div className="absolute inset-0 bg-white/95 flex flex-col p-2 z-10" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex justify-between items-center mb-1">
                                             <Text weight="plus" size="xsmall">选择变体</Text>
-                                            <button onClick={() => setShowVariantSelector(null)} className="text-ui-fg-subtle hover:text-ui-fg-base">
+                                            <button onClick={(e) => { e.stopPropagation(); setShowVariantSelector(null); }} className="text-ui-fg-subtle hover:text-ui-fg-base">
                                                 <XMark className="w-3 h-3" />
                                             </button>
                                         </div>
@@ -562,11 +553,13 @@ const ProductMediaManagerWidget = ({ data }: DetailWidgetProps<AdminProduct>) =>
                                                 <Text size="xsmall" className="text-ui-fg-subtle">无变体</Text>
                                             ) : (
                                                 variants.map(variant => {
-                                                    const isLinked = (variant.metadata?.images as { url: string }[] | undefined)?.some(img => img.url === image.url)
+                                                    const linkedImage = (variant.metadata?.images as { url: string }[] | undefined)?.[0]
+                                                    const isLinked = linkedImage?.url === image.url
+                                                    const hasOtherImage = linkedImage && !isLinked
                                                     return (
                                                         <button
                                                             key={variant.id}
-                                                            onClick={() => handleSetVariantImage(image.url, variant.id)}
+                                                            onClick={(e) => { e.stopPropagation(); handleSetVariantImage(image.url, variant.id); }}
                                                             disabled={isSaving || isLinked}
                                                             className={clx(
                                                                 "w-full text-left px-1 py-1 rounded text-xs transition-colors",
@@ -576,7 +569,8 @@ const ProductMediaManagerWidget = ({ data }: DetailWidgetProps<AdminProduct>) =>
                                                             )}
                                                         >
                                                             {variant.title}
-                                                            {isLinked && <span className="ml-1 text-xs">(已关联)</span>}
+                                                            {isLinked && <span className="ml-1 text-xs">(当前)</span>}
+                                                            {hasOtherImage && <span className="ml-1 text-xs text-orange-500">(替换)</span>}
                                                         </button>
                                                     )
                                                 })
