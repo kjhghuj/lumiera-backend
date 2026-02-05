@@ -86,12 +86,26 @@ const ProductDetailStoryWidget = ({ data }: DetailWidgetProps<AdminProduct>) => 
     // --------------------------------------------------------------------------
     // 3. 图片上传逻辑
     // --------------------------------------------------------------------------
+    const extractFileKey = (url: string) => {
+        try {
+            const urlObj = new URL(url);
+            // pathname usually starts with /, so slice(1) removes it
+            // Adjust based on your R2 public URL structure
+            // Example: https://pub-xxx.r2.dev/products/image.jpg -> products/image.jpg
+            return urlObj.pathname.startsWith('/') ? urlObj.pathname.slice(1) : urlObj.pathname;
+        } catch (e) {
+            console.error("Failed to parse URL for key extraction:", e);
+            return null;
+        }
+    };
+
     const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>, index: number) => {
         const files = e.target.files
         if (!files || files.length === 0) return
 
         setUploadingIndex(index)
         const file = files[0] // 每次只传一张作为封面
+        const oldImageUrl = sections[index].imageUrl; // Capture old URL before update
 
         try {
             const formData = new FormData()
@@ -112,6 +126,30 @@ const ProductDetailStoryWidget = ({ data }: DetailWidgetProps<AdminProduct>) => 
             if (uploadedFile?.url) {
                 updateSection(index, 'imageUrl', uploadedFile.url)
                 toast.success("图片上传成功")
+
+                // If there was an old image, try to delete it
+                if (oldImageUrl) {
+                    const fileKey = extractFileKey(oldImageUrl);
+                    if (fileKey) {
+                        try {
+                            const deleteRes = await fetch('/admin/delete-file', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({ fileKey }),
+                                credentials: 'include'
+                            });
+                            if (!deleteRes.ok) {
+                                console.warn(`Failed to delete old image: ${fileKey}`);
+                            } else {
+                                console.log(`Deleted old image: ${fileKey}`);
+                            }
+                        } catch (delErr) {
+                            console.error("Error deleting old image:", delErr);
+                        }
+                    }
+                }
             }
         } catch (error) {
             console.error('Upload error:', error)
