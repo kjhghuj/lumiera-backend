@@ -1,5 +1,11 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { Modules } from "@medusajs/framework/utils";
+import {
+    ICustomerModuleService,
+    IOrderModuleService,
+    CreateCustomerAddressDTO
+} from "@medusajs/types";
+
 
 type TransferOrderRequestBody = {
     order_id: string;
@@ -43,10 +49,13 @@ export async function POST(
 
     try {
         // Resolve required modules
-        const orderModule = req.scope.resolve(Modules.ORDER);
+        const orderModule = req.scope.resolve<IOrderModuleService>(Modules.ORDER);
+        const customerModule = req.scope.resolve<ICustomerModuleService>(Modules.CUSTOMER);
 
-        // Step 2: Retrieve order details
-        const order = await orderModule.retrieveOrder(order_id);
+        // Step 2: Retrieve order details with addresses
+        const order = await orderModule.retrieveOrder(order_id, {
+            relations: ["shipping_address", "billing_address"]
+        });
 
         if (!order) {
             return res.status(404).json({
@@ -73,6 +82,67 @@ export async function POST(
         });
 
         console.log(`[Transfer] Successfully transferred order ${order_id} to customer ${customer_id} (email verified: ${providedEmail})`);
+
+        // Step 5: Copy addresses to customer profile
+        try {
+            const addressesToAdd: CreateCustomerAddressDTO[] = [];
+
+            // Helper to map OrderAddress to CreateCustomerAddressDTO
+            const mapAddress = (addr: any, type: 'shipping' | 'billing'): CreateCustomerAddressDTO => ({
+                customer_id: customer_id,
+                first_name: addr.first_name,
+                last_name: addr.last_name,
+                company: addr.company,
+                address_1: addr.address_1,
+                address_2: addr.address_2,
+                city: addr.city,
+                country_code: addr.country_code,
+                province: addr.province,
+                postal_code: addr.postal_code,
+                phone: addr.phone,
+                metadata: addr.metadata,
+                is_default_shipping: type === 'shipping',
+                is_default_billing: type === 'billing'
+            });
+
+            if (order.shipping_address) {
+                addressesToAdd.push(mapAddress(order.shipping_address, 'shipping'));
+            }
+
+            // Only add billing if it exists and is different from shipping (simple check)
+            // Or just add it and let the user manage duplicates.
+            // For better UX during "sign up from order", usually shipping is the main one. 
+            // If billing is distinct, add it too.
+            if (order.billing_address) {
+                // Determine if billing is effectively the same as shipping to avoid duplicates
+                // This is a naive check; ideally we compare key fields.
+                // Assuming if they are different objects in DB, we treat them as potentially different.
+                // But let's check if we already added a shipping address that looks identical.
+                const shippingAddr = order.shipping_address;
+                const billingAddr = order.billing_address;
+
+                const isSame = shippingAddr &&
+                    shippingAddr.address_1 === billingAddr.address_1 &&
+                    shippingAddr.postal_code === billingAddr.postal_code &&
+                    shippingAddr.city === billingAddr.city;
+
+                if (!isSame) {
+                    addressesToAdd.push(mapAddress(billingAddr, 'billing'));
+                } else if (addressesToAdd.length > 0) {
+                    // Update the existing one (the shipping one) to be default billing too
+                    addressesToAdd[0].is_default_billing = true;
+                }
+            }
+
+            if (addressesToAdd.length > 0) {
+                await customerModule.createCustomerAddresses(addressesToAdd);
+                console.log(`[Transfer] Added ${addressesToAdd.length} address(es) to customer profile.`);
+            }
+
+        } catch (addressError) {
+            // Non-critical error, log but don't fail the transfer result
+            console.error("[Transfer] Failed to copy addresses to customer profile:", addressError);
+        }
 
         res.status(200).json({
             success: true,
